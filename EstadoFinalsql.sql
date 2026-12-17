@@ -240,14 +240,20 @@ END;
 -- ----------------------------------------------------------------------------
 -- E) PROCEDIMIENTO ALMACENADO TRANSACCIONAL (Puntos 6 y 11)
 -- ----------------------------------------------------------------------------
+
 CREATE OR REPLACE PROCEDURE sp_inscribir_alumno_torneo (
-    p_id_alumno  IN NUMBER,
-    p_id_torneo  IN NUMBER,
-    p_categoria  IN VARCHAR2
+    p_id_alumno IN NUMBER,
+    p_id_torneo IN NUMBER,
+    p_categoria IN VARCHAR2
 ) AS
     v_estado_cuenta alumnos.estado_cuenta%TYPE;
     v_id_insc       inscripciones.id_inscripcion%TYPE;
+    v_max           torneos.plazas_maximas%TYPE;
+    v_ocup          torneos.plazas_ocupadas%TYPE;
 BEGIN
+    SAVEPOINT sp_inscripcion;
+
+    -- Comprobar el estado del alumno
     SELECT estado_cuenta
     INTO v_estado_cuenta
     FROM alumnos
@@ -255,30 +261,53 @@ BEGIN
     FOR UPDATE;
 
     IF v_estado_cuenta <> 'ACTIVO' THEN
-        RAISE_APPLICATION_ERROR(-20002, 'La cuenta del alumno no está ACTIVA');
+        RAISE_APPLICATION_ERROR(-20002, 'Alumno no activo');
     END IF;
 
-    INSERT INTO inscripciones (id_alumno, id_torneo, categoria_peso, estado_inscripcion)
-    VALUES (p_id_alumno, p_id_torneo, p_categoria, 'CONFIRMADA')
+    -- Bloquear el torneo y comprobar disponibilidad
+    SELECT plazas_maximas, plazas_ocupadas
+    INTO v_max, v_ocup
+    FROM torneos
+    WHERE id_torneo = p_id_torneo
+    FOR UPDATE;
+
+    IF v_ocup >= v_max THEN
+        RAISE_APPLICATION_ERROR(-20003, 'Torneo sin plazas');
+    END IF;
+
+    -- Registrar la inscripcion
+    INSERT INTO inscripciones (
+        id_alumno, id_torneo, categoria_peso,
+        estado_inscripcion
+    )
+    VALUES (
+        p_id_alumno, p_id_torneo, p_categoria,
+        'CONFIRMADA'
+    )
     RETURNING id_inscripcion INTO v_id_insc;
 
+    -- Actualizar las plazas ocupadas
     UPDATE torneos
     SET plazas_ocupadas = plazas_ocupadas + 1
     WHERE id_torneo = p_id_torneo;
 
-    INSERT INTO auditoria_seguridad (usuario_bd, tabla_afectada, operacion, id_registro, detalle)
+    -- Registrar el evento de auditoria
+    INSERT INTO auditoria_seguridad (
+        usuario_bd, tabla_afectada, operacion,
+        id_registro, detalle
+    )
     VALUES (
         SYS_CONTEXT('USERENV', 'SESSION_USER'),
         'INSCRIPCIONES',
         'INSERT',
         TO_CHAR(v_id_insc),
-        'Inscripcion confirmada alumno=' || p_id_alumno || ' torneo=' || p_id_torneo
+        'Inscripcion confirmada alumno=' ||
+        p_id_alumno || ' torneo=' || p_id_torneo
     );
 
-    COMMIT;
 EXCEPTION
     WHEN OTHERS THEN
-        ROLLBACK;
+        ROLLBACK TO sp_inscripcion;
         RAISE;
 END;
 /
