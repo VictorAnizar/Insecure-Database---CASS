@@ -220,19 +220,54 @@ END;
 /
 
 CREATE OR REPLACE TRIGGER trg_validar_cupo_inscripcion
-BEFORE INSERT ON inscripciones
+AFTER INSERT OR UPDATE OF estado_inscripcion, id_torneo
+OR DELETE ON inscripciones
 FOR EACH ROW
-DECLARE
-    v_max  torneos.plazas_maximas%TYPE;
-    v_ocup torneos.plazas_ocupadas%TYPE;
 BEGIN
-    SELECT plazas_maximas, plazas_ocupadas
-    INTO v_max, v_ocup
-    FROM torneos
-    WHERE id_torneo = :NEW.id_torneo;
+    -- Liberar plaza cuando corresponda
+    IF DELETING OR UPDATING THEN
+        IF :OLD.estado_inscripcion = 'CONFIRMADA'
+           AND (
+               DELETING
+               OR :NEW.estado_inscripcion <> 'CONFIRMADA'
+               OR :NEW.id_torneo <> :OLD.id_torneo
+           )
+        THEN
+            UPDATE torneos
+            SET plazas_ocupadas = plazas_ocupadas - 1
+            WHERE id_torneo = :OLD.id_torneo
+              AND plazas_ocupadas > 0;
 
-    IF v_ocup >= v_max THEN
-        RAISE_APPLICATION_ERROR(-20001, 'No quedan plazas disponibles en el torneo seleccionado');
+            IF SQL%ROWCOUNT = 0 THEN
+                RAISE_APPLICATION_ERROR(
+                    -20004,
+                    'Inconsistencia en el contador de plazas'
+                );
+            END IF;
+        END IF;
+    END IF;
+
+    -- Reservar plaza cuando corresponda
+    IF INSERTING OR UPDATING THEN
+        IF :NEW.estado_inscripcion = 'CONFIRMADA'
+           AND (
+               INSERTING
+               OR :OLD.estado_inscripcion <> 'CONFIRMADA'
+               OR :OLD.id_torneo <> :NEW.id_torneo
+           )
+        THEN
+            UPDATE torneos
+            SET plazas_ocupadas = plazas_ocupadas + 1
+            WHERE id_torneo = :NEW.id_torneo
+              AND plazas_ocupadas < plazas_maximas;
+
+            IF SQL%ROWCOUNT = 0 THEN
+                RAISE_APPLICATION_ERROR(
+                    -20001,
+                    'No quedan plazas disponibles en el torneo'
+                );
+            END IF;
+        END IF;
     END IF;
 END;
 /
@@ -286,10 +321,8 @@ BEGIN
     )
     RETURNING id_inscripcion INTO v_id_insc;
 
-    -- Actualizar las plazas ocupadas
-    UPDATE torneos
-    SET plazas_ocupadas = plazas_ocupadas + 1
-    WHERE id_torneo = p_id_torneo;
+-- El aforo se actualiza automáticamente mediante
+-- el disparador trg_validar_cupo_inscripcion.
 
     -- Registrar el evento de auditoria
     INSERT INTO auditoria_seguridad (
