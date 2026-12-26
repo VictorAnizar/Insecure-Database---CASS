@@ -160,7 +160,7 @@ CREATE TABLE historico_pagos_archivados (
 );
 
 -- ----------------------------------------------------------------------------
--- C) VISTAS DE MÍNIMO PRIVILEGIO Y DATOS PÚBLICOS (Puntos 4 y 9)
+-- C) VISTAS DE MÍNIMO PRIVILEGIO (Puntos 4)
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE VIEW v_recepcion_alumnos AS
 SELECT
@@ -373,3 +373,56 @@ GRANT ROL_ANALISTA_PUBLICO TO APP_PUBLICO;
 ALTER USER APP_RECEPCION DEFAULT ROLE ROL_RECEPCION;
 ALTER USER APP_JUEZ DEFAULT ROLE ROL_JUEZ;
 ALTER USER APP_PUBLICO DEFAULT ROLE ROL_ANALISTA_PUBLICO;
+
+-- ----------------------------------------------------------------------------
+-- G) INTRODUCIÓN DE DATOS ANONIMIZADOS DE PRUEBA (Punto 9)
+-- ----------------------------------------------------------------------------
+
+INSERT INTO usuarios (nombre, email, password_hash, rol, activo) VALUES
+('Admin Sistema', 'admin@academia.local', RAWTOHEX(STANDARD_HASH(UTL_RAW.CAST_TO_RAW('Admin1234!'), 'MD5')), 'ADMIN', 1);
+INSERT INTO usuarios (nombre, email, password_hash, rol, activo) VALUES
+('Recepcion Centro', 'recepcion@academia.local', RAWTOHEX(STANDARD_HASH(UTL_RAW.CAST_TO_RAW('Recep1234!'), 'MD5')), 'RECEPCION', 1);
+INSERT INTO usuarios (nombre, email, password_hash, rol, activo) VALUES
+('Juez Arbitro', 'juez@academia.local', RAWTOHEX(STANDARD_HASH(UTL_RAW.CAST_TO_RAW('Juez1234!'), 'MD5')), 'JUEZ', 1);
+INSERT INTO usuarios (nombre, email, password_hash, rol, activo) VALUES
+('Carlos Mendez', 'carlos.mendez@correo.es', RAWTOHEX(STANDARD_HASH(UTL_RAW.CAST_TO_RAW('Clave123'), 'MD5')), 'ALUMNO', 1);
+INSERT INTO usuarios (nombre, email, password_hash, rol, activo) VALUES
+('Lucia Navarro', 'lucia.navarro@correo.es', RAWTOHEX(STANDARD_HASH(UTL_RAW.CAST_TO_RAW('Clave456'), 'MD5')), 'ALUMNO', 1);
+INSERT INTO usuarios (nombre, email, password_hash, rol, activo) VALUES
+('Diego Ruiz', 'diego.ruiz@correo.es', RAWTOHEX(STANDARD_HASH(UTL_RAW.CAST_TO_RAW('Clave789'), 'MD5')), 'ALUMNO', 1);
+
+INSERT INTO alumnos (id_usuario, dni_nie, telefono, fecha_nacimiento, peso_kg, observaciones_medicas, estado_cuenta) VALUES
+(SELECT id_usuario, '12345678A', '600111222', DATE '1998-04-12', 72.80, 'Molestia leve rodilla derecha; alergia a ibuprofeno', 'ACTIVO'
+FROM usuarios WHERE email = 'carlos.mendez@correo.es');
+INSERT INTO alumnos (id_usuario, dni_nie, telefono, fecha_nacimiento, peso_kg, observaciones_medicas, estado_cuenta) VALUES
+(SELECT id_usuario, '87654321B', '600333444', DATE '2001-09-23', 61.50, 'Sin antecedentes relevantes', 'ACTIVO'
+FROM usuarios WHERE email = 'lucia.navarro@correo.es');
+INSERT INTO alumnos (id_usuario, dni_nie, telefono, fecha_nacimiento, peso_kg, observaciones_medicas, estado_cuenta) VALUES
+(SELECT id_usuario, '11223344C', '600555666', DATE '1995-01-15', 84.00, 'Asma leve controlada con inhalador', 'INACTIVO'
+FROM usuarios WHERE email = 'diego.ruiz@correo.es');
+
+INSERT INTO torneos (nombre_torneo, ciudad, fecha_evento, cuota_inscripcion, plazas_maximas, plazas_ocupadas) VALUES
+('Open Sur Ciudad', 'Cadiz', DATE '2026-12-19', 25.00, 64, 2);
+INSERT INTO torneos (nombre_torneo, ciudad, fecha_evento, cuota_inscripcion, plazas_maximas, plazas_ocupadas) VALUES
+('Copa Andalucia', 'Sevilla', DATE '2027-02-14', 30.00, 128, 0);
+
+INSERT INTO pagos (id_alumno, concepto, importe, metodo_pago, estado) VALUES
+(SELECT id_alumno, 'Mensualidad Noviembre', 45.00, 'TARJETA', 'PAGADO'
+FROM alumnos WHERE dni_nie = '12345678A');
+INSERT INTO pagos (id_alumno, concepto, importe, metodo_pago, estado) VALUES
+(SELECT id_alumno, 'Inscripcion Torneo Invierno', 25.00, 'BIZUM', 'PAGADO'
+FROM alumnos WHERE dni_nie = '12345678A');
+INSERT INTO pagos (id_alumno, concepto, importe, metodo_pago, estado) VALUES
+(SELECT id_alumno, 'Mensualidad Noviembre', 45.00, 'EFECTIVO', 'PAGADO'
+FROM alumnos WHERE dni_nie = '87654321B');
+INSERT INTO pagos (id_alumno, concepto, importe, metodo_pago, estado) VALUES
+(SELECT id_alumno, 'Mensualidad Septiembre', 10.00, 'TARJETA', 'PENDIENTE'
+FROM alumnos WHERE dni_nie = '11223344C');
+
+EXEC sp_inscribir_alumno_torneo(10, 10, '-73kg');
+EXEC sp_inscribir_alumno_torneo(11, 10, '-73kg');
+
+INSERT INTO resultados (id_inscripcion, ronda, puntuacion, resultado_final, registrado_por) VALUES
+(10, 'Cuartos', 8, 'VICTORIA', 'juez@academia.local');
+INSERT INTO resultados (id_inscripcion, ronda, puntuacion, resultado_final, registrado_por) VALUES
+(11, 'Semifinal', 5, 'DERROTA', 'juez@academia.local');
